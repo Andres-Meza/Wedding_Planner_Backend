@@ -19,6 +19,13 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+  # Importación de la mesa de regalos: el servicio acepta hasta 1 MB y explica
+  # el error; este tope del servidor (algo mayor) corta cargas abusivas.
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 2MB
+
 server:
   port: 8080
 

@@ -3,11 +3,16 @@ package ma.femme.exception;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestControllerAdvice
@@ -50,6 +55,48 @@ public class GlobalExceptionHandler {
     return buildResponse(HttpStatus.CONFLICT, ex.getMessage());
   }
 
+  // --- Mesa de regalos ---
+
+  @ExceptionHandler(GiftNotFoundException.class)
+  public ResponseEntity<Map<String, Object>> handleGiftNotFound(GiftNotFoundException ex) {
+    return buildResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+  }
+
+  // Otra invitación tomó la última unidad: el invitado debe elegir otro.
+  @ExceptionHandler(GiftUnavailableException.class)
+  public ResponseEntity<Map<String, Object>> handleGiftUnavailable(GiftUnavailableException ex) {
+    return buildResponse(HttpStatus.CONFLICT, ex.getMessage());
+  }
+
+  @ExceptionHandler(GiftInUseException.class)
+  public ResponseEntity<Map<String, Object>> handleGiftInUse(GiftInUseException ex) {
+    return buildResponse(HttpStatus.CONFLICT, ex.getMessage());
+  }
+
+  // Archivo inválido: además del mensaje, la lista de errores por fila.
+  @ExceptionHandler(GiftImportException.class)
+  public ResponseEntity<Map<String, Object>> handleGiftImport(GiftImportException ex) {
+    return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), Map.of("errors", ex.getErrors()));
+  }
+
+  @ExceptionHandler(MaxUploadSizeExceededException.class)
+  public ResponseEntity<Map<String, Object>> handleMaxUploadSize(
+      MaxUploadSizeExceededException ex) {
+    return buildResponse(
+        HttpStatus.CONTENT_TOO_LARGE, "El archivo supera el tamaño máximo de 1 MB.");
+  }
+
+  @ExceptionHandler({ MissingServletRequestPartException.class, MultipartException.class })
+  public ResponseEntity<Map<String, Object>> handleMultipart(Exception ex) {
+    return buildResponse(HttpStatus.BAD_REQUEST, "Selecciona un archivo para importar.");
+  }
+
+  // Cuerpo JSON ilegible o con tipos incorrectos (ej. giftId = "abc").
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  public ResponseEntity<Map<String, Object>> handleUnreadable(HttpMessageNotReadableException ex) {
+    return buildResponse(HttpStatus.BAD_REQUEST, "Invalid request body");
+  }
+
   @ExceptionHandler(IllegalArgumentException.class)
   public ResponseEntity<Map<String, Object>> handleInvalidArgument(
       IllegalArgumentException ex) {
@@ -83,10 +130,19 @@ public class GlobalExceptionHandler {
       HttpStatus status,
       String message) {
 
-    Map<String, Object> body = Map.of(
-        "timestamp", LocalDateTime.now().toString(),
-        "status", status.value(),
-        "message", message);
+    return buildResponse(status, message, Map.of());
+  }
+
+  private ResponseEntity<Map<String, Object>> buildResponse(
+      HttpStatus status,
+      String message,
+      Map<String, Object> extra) {
+
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("timestamp", LocalDateTime.now().toString());
+    body.put("status", status.value());
+    body.put("message", message);
+    body.putAll(extra);
 
     return ResponseEntity.status(status).body(body);
   }
