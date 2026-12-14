@@ -78,9 +78,11 @@ class FunQuizResolverTest {
       for (var excitement : FunQuizCatalog.QUESTIONS.get(1).options()) {
         for (var tears : FunQuizCatalog.QUESTIONS.get(2).options()) {
           for (var gift : FunQuizCatalog.QUESTIONS.get(3).options()) {
-            String verdict = FunQuizResolver.resolve(
-                answers(attend.key(), excitement.key(), tears.key(), gift.key()));
-            assertThat(FunQuizCatalog.findVerdict(verdict)).isPresent();
+            for (var dress : FunQuizCatalog.QUESTIONS.get(4).options()) {
+              String verdict = FunQuizResolver.resolve(
+                  answers(attend.key(), excitement.key(), tears.key(), gift.key(), dress.key()));
+              assertThat(FunQuizCatalog.findVerdict(verdict)).isPresent();
+            }
           }
         }
       }
