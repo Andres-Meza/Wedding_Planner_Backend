@@ -58,6 +58,24 @@ class RequestValidationTest {
         .containsExactly("imageBase64");
   }
 
+  @Test
+  void giftFieldsAreLimitedToTheirColumnsAndQuantityRange() {
+    assertThat(validator.validate(new SaveGiftRequest("Cocina", "Ollas", 1))).isEmpty();
+    assertThat(properties(new SaveGiftRequest("c".repeat(101), "n".repeat(151), 1)))
+        .containsExactlyInAnyOrder("category", "name");
+    assertThat(properties(new SaveGiftRequest(" ", "Ollas", 0))).containsExactlyInAnyOrder(
+        "category", "quantity");
+    assertThat(properties(new SaveGiftRequest("Cocina", "Ollas", 1001))).containsExactly("quantity");
+    assertThat(properties(new SaveGiftRequest("Cocina", "Ollas", null))).containsExactly("quantity");
+  }
+
+  @Test
+  void selectingAGiftRequiresAPositiveId() {
+    assertThat(validator.validate(new SelectGiftRequest(3L))).isEmpty();
+    assertThat(properties(new SelectGiftRequest(null))).containsExactly("giftId");
+    assertThat(properties(new SelectGiftRequest(0L))).containsExactly("giftId");
+  }
+
   private static CreateInvitationRequest invitation(String name, String phone, String email) {
     return new CreateInvitationRequest(
         InvitationType.INDIVIDUAL, name, phone, email,
