@@ -85,7 +85,7 @@ El sistema asigna a cada invitado un menú por defecto (uno para adultos y otro 
 
 ### 1.3 Explicación técnica
 
-Aplicación **Spring Boot 4.1.1** escrita en **Java**, construida con **Gradle (Kotlin DSL)**. Expone una API REST JSON sin estado sobre HTTP, organizada en capas `controller → service → repository`, con persistencia en **PostgreSQL** mediante Spring Data JPA (Hibernate). El esquema se versiona con **Flyway** (7 migraciones) y Hibernate solo lo **valida** (`ddl-auto: validate`). La seguridad usa **Spring Security**: `/rsvp/**` es público (el token UUID de la URL actúa como credencial) y `/admin/**` exige **HTTP Basic** con el rol `ADMIN`. Los reportes se generan con **Apache POI** (Excel) y **OpenPDF** (PDF).
+Aplicación **Spring Boot 4.1.1** escrita en **Java**, construida con **Gradle (Kotlin DSL)**. Expone una API REST JSON sin estado sobre HTTP, organizada en capas `controller → service → repository`, con persistencia en **PostgreSQL** mediante Spring Data JPA (Hibernate). El esquema se versiona con **Flyway** (9 migraciones) y Hibernate solo lo **valida** (`ddl-auto: validate`). La seguridad usa **Spring Security**: `/rsvp/**` es público (el token UUID de la URL actúa como credencial) y `/admin/**` exige **HTTP Basic** con el rol `ADMIN`. Los reportes se generan con **Apache POI** (Excel) y **OpenPDF** (PDF).
 
 ### 1.4 Objetivos
 
@@ -151,6 +151,7 @@ El estado se asigna así: **Completa** = el flujo está implementado de extremo 
 | F8 | Reporte de alimentación (JSON, Excel, PDF) | Completa |
 | F9 | Autenticación y CORS | Básica (un solo usuario en memoria) |
 | F10 | Listado de menús activos para el RSVP (`GET /rsvp/menu-options`) | Obsoleta |
+| F11 | Mesa de regalos (ver sección [Mesa de regalos](#mesa-de-regalos)) | Completa |
 
 ### F1. Gestión de invitaciones y enlace privado
 
@@ -486,7 +487,7 @@ Este paso descarga Gradle 9.3.0 (primera vez), resuelve las dependencias y compi
 ./gradlew bootRun
 ```
 
-Al arrancar, **Flyway aplica automáticamente las migraciones `V1` a `V7`** sobre la base de datos vacía y luego Hibernate valida que el esquema coincide con las entidades. No hay que ejecutar migraciones manualmente.
+Al arrancar, **Flyway aplica automáticamente las migraciones `V1` a `V9`** sobre la base de datos vacía y luego Hibernate valida que el esquema coincide con las entidades. No hay que ejecutar migraciones manualmente.
 
 Alternativa: generar el JAR y ejecutarlo (el nombre del archivo es el esperado según `rootProject.name` y `version`; **Pendiente de verificación** porque no se compiló al redactar este documento):
 
@@ -1190,6 +1191,28 @@ Segunda experiencia de invitación, con preguntas graciosas y un veredicto humor
 
 No requiere variables de entorno nuevas. Las pruebas están en `FunQuizResolverTest`, `FunQuizCatalogTest`, `FunInvitationServiceTest`, `AdminFunInvitationServiceTest`, `FunQuizCsvExporterTest` y `FunAnswerRequestValidationTest`.
 
+## Mesa de regalos
+
+Cada invitación (persona o familia) puede reservar **un** regalo de la lista. Reemplaza a las antiguas "sugerencias de regalo" del frontend; la opción de **lluvia de sobres se eliminó**.
+
+- **Modelo.** `gift` (categoría, nombre, cantidad total) y `gift_selection` (invitación, regalo, fecha), migración `V9__gift_registry.sql`. `gift_selection.invitation_id` es `UNIQUE`: un solo regalo por invitación; cambiarlo actualiza esa fila. Las unidades disponibles **no se guardan**: son `total_quantity − selecciones`, así nunca se desincronizan. Un regalo se oculta al invitado cuando llega a 0.
+- **Concurrencia.** Al elegir, el servicio bloquea (`SELECT … FOR UPDATE`) primero la fila de la invitación y luego la del regalo; con el regalo bloqueado cuenta sus selecciones e inserta. Dos invitaciones nunca se llevan la misma última unidad: la segunda recibe **409** con un mensaje claro. El orden de bloqueo es fijo (invitación → regalo) y solo se bloquea un regalo, así que no hay deadlocks. Editar, borrar o importar también bloquea los regalos afectados.
+- **Seguridad.** `/rsvp/{token}/gifts/**` es público como el resto del RSVP: el token define la invitación y ningún endpoint recibe un id de invitación. El invitado solo ve lo disponible (nunca quién eligió qué). `/admin/gifts/**` exige rol `ADMIN`; ni allí se exponen tokens ni datos de contacto.
+- **Importación.** `.xlsx` (primera hoja) o `.csv` (separador `,`, `;` o tabulador; UTF-8 o Windows-1252) con encabezado `categoría`, `nombre`, `cantidad` en cualquier orden. Máximo 1 MB y 500 filas. Se valida el contenido real (no la extensión ni el `Content-Type`), cada fila (campos obligatorios, longitudes, cantidad entera entre 1 y 1000, duplicados) y que la cantidad no quede por debajo de lo ya elegido. **Todo o nada**: con un error no se guarda ninguna fila y la respuesta 400 trae `errors` con el número de fila. Un regalo con la misma categoría y nombre (sin importar mayúsculas) actualiza su cantidad.
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/rsvp/{token}/gifts` | Regalo propio (`selected`, o `null`) y regalos disponibles agrupados por categoría |
+| PUT | `/rsvp/{token}/gifts/selection` | Elige o cambia el regalo, body `{"giftId": 1}`. Idempotente con el mismo regalo; 409 si se agotó |
+| DELETE | `/rsvp/{token}/gifts/selection` | Desiste del regalo (vuelve a quedar disponible) |
+| GET | `/admin/gifts` | Vista completa: regalos con quién los eligió, invitaciones sin regalo, categorías y totales |
+| POST | `/admin/gifts` | Crea un regalo, body `{"category": "...", "name": "...", "quantity": 1}` (201) |
+| PUT | `/admin/gifts/{id}` | Edita; la cantidad no puede quedar por debajo de lo ya elegido (400) |
+| DELETE | `/admin/gifts/{id}` | Elimina (204); 409 si ya lo eligió alguna invitación |
+| POST | `/admin/gifts/import` | `multipart/form-data` con el campo `file` |
+
+Pruebas: `GiftRegistryIntegrationTest` (PostgreSQL real con Testcontainers: selección, cambio, regalo agotado, concurrencia, permisos, CRUD e importación), `GiftRegistryServiceTest`, `GiftFileParserTest` y `RequestValidationTest`.
+
 ## 8. Base de datos y modelo de información
 
 ### 8.1 Motor, persistencia y verificación
@@ -1323,10 +1346,12 @@ Flyway las aplica en orden numérico al arrancar (`src/main/resources/db/migrati
 | V5 | `V5__menu_main_course_components.sql` | Divide el plato fuerte en `protein_1`, `protein_2`, `accompaniment`, `salad`; conserva el texto original en `legacy_main_course`. | Aditiva (no borra datos). |
 | V6 | `V6__couple_message.sql` | Agrega `couple_message` y `couple_message_updated_at` en `invitation`. | Aditiva. |
 | V7 | `V7__assign_default_menus.sql` | Asigna el menú por defecto a invitados sin menú, solo si ese menú existe, está activo y es de su categoría. | Actualiza `guest.menu_id` únicamente donde era nulo. **No crea menús.** |
+| V8 | `V8__fun_invitation.sql` | Agrega `guest.fun_token` y crea `fun_quiz` y `fun_quiz_answer` (invitación divertida). | Aditiva; genera el token de los invitados existentes. |
+| V9 | `V9__gift_registry.sql` | Crea `gift` y `gift_selection` (mesa de regalos). | Solo crea. |
 
 **Reglas para trabajar con migraciones:**
 
-- **Nunca modifique una migración ya aplicada**: Flyway detectaría un cambio de *checksum* y se negaría a arrancar. Cree una nueva (`V8__descripcion.sql`).
+- **Nunca modifique una migración ya aplicada**: Flyway detectaría un cambio de *checksum* y se negaría a arrancar. Cree una nueva (`V10__descripcion.sql`).
 - V7 tiene escritos los nombres `Menú 1` y `Menú Infantil 1`. Si cambia `app.menus.*`, la migración V7 ya aplicada no se ve afectada.
 - No existe el plugin de Flyway para Gradle ni tareas de migración manual: las migraciones solo se ejecutan al arrancar la aplicación.
 - Los comentarios de V5 mencionan el archivo `docs/menu-main-course-migration.md`, que **no existe** en este repositorio.
@@ -1406,7 +1431,7 @@ Wedding_Planner_Backend/
           PdfStyles.java      Colores y fuentes compartidos por los PDF
       resources/
         application.yml       Configuración de la aplicación
-        db/migration/         V1 a V7 (scripts SQL de Flyway)
+        db/migration/         V1 a V9 (scripts SQL de Flyway)
     test/
       java/ma/femme/service/  Pruebas unitarias de servicios (7 clases)
       java/ma/femme/dto/      Pruebas de validación de peticiones (1 clase)
@@ -1418,7 +1443,9 @@ No existen en el código analizado: `Dockerfile`, carpeta `docs/` ni pipeline de
 
 ## 10. Pruebas, compilación y calidad
 
-> **Estado verificado:** al redactar este documento **no se pudo compilar ni ejecutar las pruebas**, porque el entorno de análisis no tenía acceso a Internet para descargar Gradle y las dependencias. Por lo tanto **no se afirma que las pruebas pasen**. Ejecútelas en su equipo para conocer el resultado real.
+> **Estado verificado (2026-11-12):** `./gradlew test` ejecutó 115 pruebas sin fallos, incluidas las de integración de la mesa de regalos contra PostgreSQL 18.
+>
+> **Pruebas de integración:** `GiftRegistryIntegrationTest` levanta PostgreSQL en **Docker** con Testcontainers (imagen `postgres:18-alpine`). Si Docker no está disponible la clase se **omite** (no falla); revise el informe para saber si se ejecutó.
 
 ### 10.1 Comandos
 
@@ -1437,7 +1464,7 @@ Los informes de las pruebas se generan en `build/reports/tests/test/index.html`.
 
 ### 10.2 Pruebas existentes
 
-Hay **8 clases** con **44 métodos `@Test`**, todas **pruebas unitarias** con JUnit 5, Mockito y AssertJ (no levantan Spring ni usan base de datos):
+Casi todas son **pruebas unitarias** con JUnit 5, Mockito y AssertJ (no levantan Spring ni usan base de datos); la excepción es `GiftRegistryIntegrationTest` (ver la sección [Mesa de regalos](#mesa-de-regalos)). Algunas de las clases:
 
 | Clase | Qué comprueba |
 | --- | --- |
@@ -1515,7 +1542,7 @@ Diagnóstico: `psql "postgresql://wedding_user@localhost:5432/wedding_planner" -
 ### 11.8 Hibernate rechaza el esquema — *Derivado del código*
 
 - **Síntoma:** `Schema-validation: missing column ...` o `wrong column type ...`.
-- **Causa:** `ddl-auto: validate` y una base que no está en la versión V7 o fue modificada a mano.
+- **Causa:** `ddl-auto: validate` y una base que no está en la versión V9 o fue modificada a mano.
 - **Solución:** revise `flyway_schema_history` y no altere el esquema manualmente.
 
 ### 11.9 `409` al crear una invitación — *Derivado del código*
@@ -1615,7 +1642,7 @@ Diagnóstico: `psql "postgresql://wedding_user@localhost:5432/wedding_planner" -
 | 2 | La asignación manual a mesa no exige que el invitado haya confirmado asistencia. | Se puede sentar a invitados que no asisten. | Confirmar si es intencional. |
 | 3 | Un invitado puede cambiar su respuesta sin límite de tiempo ni de veces. | Cambios tardíos tras generar reportes. | Definir una fecha límite si se necesita. |
 | 4 | `GET /rsvp/menu-options` está obsoleto y el frontend actual no lo usa. | Endpoint público sin uso. | Retirarlo (con `MenuService.listActive()`) cuando no queden frontends antiguos desplegados. |
-| 5 | V5 hace referencia a `docs/menu-main-course-migration.md`, que no existe; `legacy_main_course` y `guest.responded_by` siguen en la base sin uso. | Columnas heredadas. | Eliminarlas en una migración nueva (`V8`) cuando se decida; no editar V5. |
+| 5 | V5 hace referencia a `docs/menu-main-course-migration.md`, que no existe; `legacy_main_course` y `guest.responded_by` siguen en la base sin uso. | Columnas heredadas. | Eliminarlas en una migración nueva (`V10` o posterior) cuando se decida; no editar V5. |
 | 6 | Los mensajes de error mezclan español e inglés. | Experiencia del cliente. | Unificar el idioma. |
 | 7 | No hay `toolchain` de Java en `build.gradle.kts`; el autor desarrolla con JDK 25. | Otra persona (o el despliegue) podría compilar con otro JDK. | Fijar un `toolchain` solo si el entorno de despliegue lo soporta. |
 | 8 | Los archivos fuente mezclan finales de línea CRLF y LF. | Diffs ruidosos. | Normalizar con un `.gitattributes`. |
