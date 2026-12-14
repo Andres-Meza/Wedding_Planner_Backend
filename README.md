@@ -55,7 +55,7 @@ export DB_USERNAME="wedding_user"
 export DB_PASSWORD="<tu-contraseña>"
 export ADMIN_USERNAME="<usuario-admin>"
 export ADMIN_PASSWORD="<contraseña-admin>"
-export APP_CORS_ALLOWED_ORIGINS="http://localhost:4200"
+export CORS_ALLOWED_ORIGINS="http://localhost:4200"
 
 # 2. Iniciar (desde la raíz del proyecto; Flyway crea las tablas al arrancar)
 ./gradlew bootRun
@@ -353,7 +353,7 @@ sequenceDiagram
 | **PostgreSQL** | **18.6** (versión indicada por el autor). El proyecto no declara una versión; el SQL de las migraciones usa características estándar (`BIGSERIAL`, índices parciales, índices sobre `lower()`, `UPDATE ... FROM`). | Indicada por el autor; no se probó contra esa base al redactar este documento. |
 | **Herramientas adicionales** | `git` (si clona el repositorio), un cliente SQL como `psql`, y `curl` o Postman para probar la API. | Opcional |
 | **Servicios externos** | Ninguno, aparte de PostgreSQL. | Verificado |
-| **Variables de entorno** | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` (obligatorias). Ver [sección 6](#6-configuración-y-variables-de-entorno). | Verificado en `application.yml` |
+| **Variables de entorno** | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `CORS_ALLOWED_ORIGINS` (obligatorias). Ver [sección 6](#6-configuración-y-variables-de-entorno). | Verificado en `application.yml` |
 | **Puertos** | `8080` para la aplicación (configurable) y `5432` para PostgreSQL (por defecto de PostgreSQL). | Verificado |
 | **Conexión a Internet** | Necesaria la primera vez para descargar Gradle y las dependencias desde Maven Central. | Verificado |
 
@@ -433,7 +433,7 @@ Con `OWNER wedding_user`, el usuario puede crear las tablas que Flyway necesita.
 
 ### 5.5 Configurar las variables de entorno
 
-La aplicación **no arranca** sin las cinco variables obligatorias. No escriba contraseñas dentro de archivos del repositorio. Las variables siguientes valen para la **sesión de terminal actual**.
+La aplicación **no arranca** sin las seis variables obligatorias. No escriba contraseñas dentro de archivos del repositorio. Las variables siguientes valen para la **sesión de terminal actual**.
 
 **Windows PowerShell**
 
@@ -443,7 +443,7 @@ $env:DB_USERNAME = "wedding_user"
 $env:DB_PASSWORD = Read-Host "Contraseña de la base de datos"
 $env:ADMIN_USERNAME = "admin_boda"
 $env:ADMIN_PASSWORD = Read-Host "Contraseña del administrador"
-$env:APP_CORS_ALLOWED_ORIGINS = "http://localhost:4200"
+$env:CORS_ALLOWED_ORIGINS = "http://localhost:4200"
 ```
 
 **Linux/macOS (bash o zsh)**
@@ -454,12 +454,12 @@ export DB_USERNAME="wedding_user"
 printf "Contraseña de la base de datos: "; stty -echo; read DB_PASSWORD; stty echo; echo; export DB_PASSWORD
 export ADMIN_USERNAME="admin_boda"
 printf "Contraseña del administrador: "; stty -echo; read ADMIN_PASSWORD; stty echo; echo; export ADMIN_PASSWORD
-export APP_CORS_ALLOWED_ORIGINS="http://localhost:4200"
+export CORS_ALLOWED_ORIGINS="http://localhost:4200"
 ```
 
 Notas:
 
-- `APP_CORS_ALLOWED_ORIGINS` solo hace falta si un frontend en el navegador llamará a la API. Sin ella, el único origen permitido es el definido en `app.cors.allowed-origins` de `application.yml` (una URL de un frontend desplegado), de modo que un frontend local en `http://localhost:4200` sería rechazado por CORS.
+- Defina `CORS_ALLOWED_ORIGINS` con los orígenes exactos separados por comas, sin rutas ni barra final. `APP_CORS_ALLOWED_ORIGINS` también funciona como sobrescritura directa de Spring. Use una sola variable.
 - Si usa un IDE, puede definir las variables en la configuración de ejecución (*Run Configuration → Environment variables*) en lugar de la terminal.
 - Para guardar las variables de forma permanente, use el gestor de secretos de su sistema o de su plataforma de despliegue, nunca un archivo versionado.
 
@@ -587,10 +587,10 @@ La configuración vive en `src/main/resources/application.yml`. No existen archi
 | `DB_PASSWORD` | Contraseña de la base de datos | **Sí** | *(definir de forma segura)* | Entorno (`spring.datasource.password`) | No arranca. |
 | `ADMIN_USERNAME` | Usuario administrador de `/admin/**` | **Sí** | `admin_boda` | Entorno (`app.admin.username`) | No arranca. |
 | `ADMIN_PASSWORD` | Contraseña del administrador | **Sí** | *(definir de forma segura)* | Entorno (`app.admin.password`) | No arranca. |
-| `APP_CORS_ALLOWED_ORIGINS` (propiedad `app.cors.allowed-origins`) | Orígenes del frontend autorizados por CORS, separados por comas | No, pero necesaria con un frontend en el navegador | `http://localhost:4200` | Entorno, o `application.yml` | Solo se permite el origen definido en `application.yml`; otros orígenes fallan por CORS en el navegador. |
+| `CORS_ALLOWED_ORIGINS` | Orígenes permitidos separados por comas | Sí | `http://localhost:4200` | Entorno | Sin valor predeterminado. |
 | `app.menus.default-adult-name` | Nombre del menú de adultos asignado por defecto | No | `Menú 1` (valor actual en `application.yml`) | `application.yml` | Usa `Menú 1`. |
 | `app.menus.default-kids-name` | Nombre del menú infantil asignado por defecto | No | `Menú Infantil 1` (valor actual en `application.yml`) | `application.yml` | Usa `Menú Infantil 1`. |
-| `SERVER_PORT` (propiedad estándar `server.port`) | Puerto HTTP | No | `8081` | Entorno | Usa `8080` (valor de `application.yml`). |
+| `PORT` | Puerto HTTP | No | `8081` | Entorno | Usa `8080`. `SERVER_PORT` tiene prioridad si se define. |
 
 ### 6.2 Valores fijos en `application.yml`
 
@@ -1437,7 +1437,7 @@ Wedding_Planner_Backend/
       java/ma/femme/dto/      Pruebas de validación de peticiones (1 clase)
 ```
 
-No existen en el código analizado: `Dockerfile`, carpeta `docs/` ni pipeline de integración continua. El archivo `LICENSE` se agrega en la raíz del proyecto (ver sección [15](#15-licencia-autoría-y-contacto)).
+El [Dockerfile](Dockerfile) y [.dockerignore](.dockerignore) se encuentran en la raíz del backend.
 
 ---
 
@@ -1560,7 +1560,7 @@ Diagnóstico: `psql "postgresql://wedding_user@localhost:5432/wedding_planner" -
 
 - **Síntoma:** error de CORS en la consola del navegador, aunque `curl` funciona.
 - **Causa:** el origen del frontend no está en `app.cors.allowed-origins`.
-- **Solución:** defina `APP_CORS_ALLOWED_ORIGINS` con el origen exacto (esquema, host y puerto), por ejemplo `http://localhost:4200`, y reinicie. Varios orígenes se separan con comas.
+- **Solución:** defina `CORS_ALLOWED_ORIGINS` con el origen exacto (esquema, host y puerto), por ejemplo `http://localhost:4200`, y reinicie. Varios orígenes se separan con comas.
 
 ### 11.12 Errores `400` y `409` de negocio — *Derivado del código*
 
@@ -1612,7 +1612,7 @@ Diagnóstico: `psql "postgresql://wedding_user@localhost:5432/wedding_planner" -
 - **Use HTTPS siempre fuera de desarrollo**: HTTP Basic envía las credenciales en cada petición, codificadas pero no cifradas.
 - **Defina contraseñas robustas** para `ADMIN_PASSWORD` y `DB_PASSWORD`, y un usuario de base de datos con los permisos mínimos necesarios.
 - **Las credenciales del administrador no tienen valor por defecto:** defínalas siempre por entorno.
-- **Configure `APP_CORS_ALLOWED_ORIGINS`** solo con los orígenes reales; no use `*` junto con `allowCredentials(true)`.
+- **Configure `CORS_ALLOWED_ORIGINS`** solo con los orígenes reales; no use `*` junto con `allowCredentials(true)`.
 - **Trate el enlace del invitado como un secreto**: quien lo tenga puede ver y modificar esa invitación, incluidos datos de alergias.
 - **Escape el texto de los mensajes** al mostrarlo en el frontend (el servidor no lo sanea).
 - **No registre datos sensibles** (contraseñas, tokens, alergias) en los logs.
@@ -1656,7 +1656,7 @@ Diagnóstico: `psql "postgresql://wedding_user@localhost:5432/wedding_planner" -
 - **Nombre exacto del JAR generado** (`build/libs/Wedding_Planner_Backend-1.0-SNAPSHOT.jar` es el esperado).
 - **Estado de cualquier base de datos ya desplegada** y datos existentes en ella.
 - **Repositorio del frontend** (no forma parte de este proyecto).
-- **Entorno de despliegue:** un comentario en `FoodExcelExporter` menciona un contenedor de Railway, pero el repositorio no incluye ninguna configuración de despliegue.
+- **Docker** usa Temurin 25, Gradle Wrapper y un JRE sin privilegios. Desde la raíz ejecute `docker build -t wedding-backend:local .` y `docker run --rm --env-file ../backend.env -p 127.0.0.1:8080:8080 wedding-backend:local`. Guarde las seis variables de la sección 6 fuera del repositorio en formato `NOMBRE=valor`. Para PostgreSQL del host en Docker Desktop use `host.docker.internal`. Flyway modifica la base al iniciar. Pruebe con una base aislada. Si cambia el puerto interno, ajuste el mapeo.
 
 ---
 
